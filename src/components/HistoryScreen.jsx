@@ -347,6 +347,9 @@ export function HistoryScreen({ onBack, session }) {
   const [pixOpen, setPixOpen] = useState(null) // id da rodada com o acerto PIX aberto
   const [viewing, setViewing] = useState(null) // rodada aberta no Resumo (somente leitura)
   const [opening, setOpening] = useState(null)
+  const [confirmDelete, setConfirmDelete] = useState(null) // id da rodada pedindo confirmação de exclusão
+  const [deletingId, setDeletingId] = useState(null)
+  const [deleteError, setDeleteError] = useState('')
 
   const firstName = firstNameLower(session?.user?.user_metadata?.full_name || '')
 
@@ -410,6 +413,21 @@ export function HistoryScreen({ onBack, session }) {
       setViewing({ ...v, meIndex, dateLabel: fmtDate(r.played_at), id: r.id })
     } catch (e) { console.error('Erro ao abrir rodada:', e) }
     setOpening(null)
+  }
+
+  const deleteRound = async (r) => {
+    setDeleteError('')
+    setDeletingId(r.id)
+    try {
+      const { error } = await supabase.from('rounds').delete().eq('id', r.id)
+      if (error) throw error
+      setConfirmDelete(null)
+      await loadRounds()
+    } catch (e) {
+      console.error('Erro ao apagar rodada:', e)
+      setDeleteError('Não foi possível apagar a rodada. Tente novamente.')
+    }
+    setDeletingId(null)
   }
 
   if (viewing) return (
@@ -518,6 +536,45 @@ export function HistoryScreen({ onBack, session }) {
                   description={`Golfe ${r.course_name || ''} ${new Date(r.played_at).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}`}
                 />
               </div>
+            )}
+            {r.user_id === myId && (
+              confirmDelete === r.id ? (
+                <div style={{ marginTop: 10, padding: 10, borderRadius: 8,
+                  background: 'rgba(204,59,59,0.08)', border: '0.5px solid rgba(204,59,59,0.3)' }}>
+                  <div style={{ fontSize: 11, color: 'var(--text-dim)', marginBottom: 8 }}>
+                    Apagar esta rodada de vez? Essa ação não pode ser desfeita.
+                  </div>
+                  {deleteError && (
+                    <div style={{ fontSize: 11, color: 'var(--red)', marginBottom: 8 }}>{deleteError}</div>
+                  )}
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button type="button"
+                      onClick={() => { setConfirmDelete(null); setDeleteError('') }}
+                      disabled={deletingId === r.id}
+                      style={{ flex: 1, padding: '8px', borderRadius: 8, cursor: 'pointer',
+                        background: 'var(--panel-weak)', border: '0.5px solid var(--border-strong)',
+                        color: 'var(--cream)', fontFamily: 'var(--sans)', fontSize: 12, fontWeight: 700 }}>
+                      Cancelar
+                    </button>
+                    <button type="button"
+                      onClick={() => deleteRound(r)}
+                      disabled={deletingId === r.id}
+                      style={{ flex: 1, padding: '8px', borderRadius: 8, cursor: 'pointer',
+                        background: 'rgba(204,59,59,0.12)', border: '0.5px solid rgba(204,59,59,0.4)',
+                        color: 'var(--red)', fontFamily: 'var(--sans)', fontSize: 12, fontWeight: 700 }}>
+                      {deletingId === r.id ? 'Apagando...' : 'Apagar definitivamente'}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button type="button"
+                  onClick={() => { setConfirmDelete(r.id); setDeleteError('') }}
+                  style={{ marginTop: 10, width: '100%', padding: '8px', borderRadius: 8, cursor: 'pointer',
+                    background: 'rgba(204,59,59,0.06)', border: '0.5px solid rgba(204,59,59,0.25)',
+                    color: 'var(--red)', fontFamily: 'var(--sans)', fontSize: 12, fontWeight: 700 }}>
+                  🗑️ Apagar rodada
+                </button>
+              )
             )}
           </div>
         ))}
