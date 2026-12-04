@@ -57,6 +57,7 @@ export default function SetupScreen({ onStart, onBack, session }) {
   const [savedPlayers, setSavedPlayers] = useState([]) // jogadores parceiros cadastrados
   const [friends,      setFriends]      = useState([]) // amigos conectados (contas vinculáveis)
   const [savedCourses, setSavedCourses] = useState([]) // campos customizados cadastrados
+  const [courseQuery,  setCourseQuery]  = useState('') // busca na lista de campos
   const [newCourseName, setNewCourseName] = useState('')
   const [newCourseCity, setNewCourseCity] = useState('') // "Cidade, UF" (opcional)
   const [savingCourse,  setSavingCourse]  = useState(false)
@@ -156,7 +157,10 @@ export default function SetupScreen({ onStart, onBack, session }) {
     }
   }
 
-  const selectCourse = (c) => { setCourse(c); setSi([...c.si]); setPar([...c.par]); setNewCourseName(''); setNewCourseCity('') }
+  const selectCourse = (c) => {
+    setCourse(c); setSi([...c.si]); setPar([...c.par])
+    setNewCourseName(''); setNewCourseCity(c.city || ''); setCourseQuery('')
+  }
 
   // Campos fixos do app + campos customizados cadastrados pelo grupo
   const courseList = [
@@ -164,13 +168,24 @@ export default function SetupScreen({ onStart, onBack, session }) {
     ...savedCourses.map(c => ({ id: c.id, name: c.name, city: c.city || '', si: c.si, par: c.par })),
   ]
 
+  // Busca por nome/cidade, pra não precisar rolar a lista toda — "Outro
+  // campo" fica sempre à mão no topo, já que é um atalho, não um campo real.
+  const q = courseQuery.trim().toLowerCase()
+  const pinnedCourses = courseList.filter(c => c.name === 'Outro campo')
+  const matchedCourses = courseList
+    .filter(c => c.name !== 'Outro campo')
+    .filter(c => !q || c.name.toLowerCase().includes(q) || (c.city || '').toLowerCase().includes(q))
+  const visibleCourses = [...pinnedCourses, ...matchedCourses]
+
   const saveCourse = async () => {
     const name = newCourseName.trim()
     if (!name || !session?.user?.id) return
     setSavingCourse(true)
     setCourseError('')
-    // Cidade: a digitada (campo novo) ou a do campo de origem (variação)
-    const city = (isCustomCourse ? newCourseCity : course.city || '').trim() || null
+    // Cidade: sempre a que foi digitada no campo de cidade (tanto ao criar
+    // "Outro campo" quanto ao salvar uma variação de um campo existente com
+    // nome novo) — nunca herda silenciosamente a cidade do campo de origem.
+    const city = newCourseCity.trim() || null
     const upsertCourse = (row) => supabase.from('saved_courses')
       .upsert(row, { onConflict: 'user_id,name' }).select('*').single()
     let { data, error } = await upsertCourse({ user_id: session.user.id, name, par, si, city })
@@ -616,8 +631,29 @@ export default function SetupScreen({ onStart, onBack, session }) {
         {/* Campo */}
         <div className="card">
           <h2>Campo</h2>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {courseList.map(c => (
+          <div style={{
+            display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10,
+            padding: '10px 12px', borderRadius: 10, marginBottom: 10,
+            background: 'rgba(201,168,76,0.08)', border: '0.5px solid var(--gold)',
+          }}>
+            <div>
+              <div style={{ fontSize: 10, color: 'var(--muted2)', textTransform: 'uppercase', letterSpacing: '1px', marginBottom: 2 }}>
+                Campo selecionado
+              </div>
+              <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--gold)' }}>{course.name}</div>
+              {course.city && <div style={{ fontSize: 11, color: 'var(--muted2)' }}>{course.city}</div>}
+            </div>
+          </div>
+          <input
+            style={{ ...inputStyle, marginBottom: 8 }}
+            placeholder="🔎 Buscar campo por nome ou cidade..."
+            value={courseQuery}
+            onChange={e => setCourseQuery(e.target.value)}
+          />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 260, overflowY: 'auto' }}>
+            {visibleCourses.length === 0 ? (
+              <p style={{ fontSize: 12, color: 'var(--muted2)', padding: '6px 2px' }}>Nenhum campo encontrado para "{courseQuery}".</p>
+            ) : visibleCourses.map(c => (
               <button key={c.id}
                 onClick={() => selectCourse(c)}
                 style={{
@@ -686,13 +722,14 @@ export default function SetupScreen({ onStart, onBack, session }) {
         </div>
 
         {/* Salvar variação de um campo da lista como campo novo (para "Outro
-            campo" o nome fica no topo e o campo é salvo ao iniciar) */}
+            campo" o nome e a cidade ficam no topo e o campo é salvo ao
+            iniciar) */}
         {!isCustomCourse && <div className="card">
           <h2>Salvar como campo novo</h2>
           <p style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 10 }}>
-            Dê um nome e salve os valores de Par/SI acima como um campo novo — ele fica disponível pra você (e pro seu grupo) escolher nas próximas rodadas.
+            Dê um nome (e a cidade correta, se for diferente de {course.city || 'a do campo atual'}) e salve os valores de Par/SI acima como um campo novo — ele fica disponível pra você (e pro seu grupo) escolher nas próximas rodadas.
           </p>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
             <input
               style={{ ...inputStyle, flex: 1 }}
               placeholder="Nome do campo"
@@ -704,6 +741,13 @@ export default function SetupScreen({ onStart, onBack, session }) {
               {savingCourse ? 'Salvando...' : courseSaved ? '✓ Salvo' : '💾 Salvar'}
             </button>
           </div>
+          <input
+            style={inputStyle}
+            placeholder="Cidade, UF — ex.: São Paulo, SP (opcional)"
+            maxLength={40}
+            value={newCourseCity}
+            onChange={e => setNewCourseCity(e.target.value)}
+          />
           {courseError && (
             <p style={{ fontSize: 12, color: 'var(--red, #e05555)', marginTop: 8 }}>
               ⚠️ {courseError}
