@@ -177,9 +177,27 @@ export default function SetupScreen({ onStart, onBack, session }) {
     .filter(c => !q || c.name.toLowerCase().includes(q) || (c.city || '').toLowerCase().includes(q))
   const visibleCourses = [...pinnedCourses, ...matchedCourses]
 
+  // Já existe um campo (fixo do app ou cadastrado por qualquer pessoa do
+  // grupo) com esse nome? Comparação sem diferenciar maiúsculas/acentos de
+  // caixa, pra não deixar "dahma golf club" passar por nome livre só porque
+  // a grafia mudou.
+  const courseNameTaken = (name) => {
+    const n = name.trim().toLowerCase()
+    return [...COURSES, ...savedCourses].some(c => (c.name || '').trim().toLowerCase() === n)
+  }
+
   const saveCourse = async () => {
     const name = newCourseName.trim()
     if (!name || !session?.user?.id) return
+    // Uma vez que um campo existe (fixo ou cadastrado por alguém do grupo),
+    // ele não pode ser sobrescrito salvando outro com o mesmo nome — nem
+    // pelo próprio criador. Se os índices forem diferentes (ex.: tees
+    // femininos), é preciso um nome distinto, ex. "Graciosa Country Club
+    // (Feminino)".
+    if (courseNameTaken(name)) {
+      setCourseError(`Já existe um campo chamado "${name}". Para não alterar o que o grupo já usa, escolha um nome diferente (ex.: adicione "(Feminino)" ou outro complemento).`)
+      return null
+    }
     setSavingCourse(true)
     setCourseError('')
     // Cidade: sempre a que foi digitada no campo de cidade (tanto ao criar
@@ -195,7 +213,13 @@ export default function SetupScreen({ onStart, onBack, session }) {
     }
     setSavingCourse(false)
     if (error) {
-      setCourseError(error.message || 'Não foi possível salvar o campo.')
+      // 23505 = unique_violation — alguém salvou o mesmo nome quase ao mesmo
+      // tempo (corrida); a trava abaixo no banco é o backstop pra esse caso.
+      setCourseError(
+        error.code === '23505'
+          ? `Já existe um campo chamado "${name}" (acabou de ser cadastrado). Escolha um nome diferente.`
+          : (error.message || 'Não foi possível salvar o campo.')
+      )
       return null
     }
     if (data) {
@@ -213,6 +237,7 @@ export default function SetupScreen({ onStart, onBack, session }) {
   }
 
   const isCustomCourse = course.id === 'custom'
+  const nameClash = newCourseName.trim() !== '' && courseNameTaken(newCourseName)
 
   const isSindicato  = format === 'sindicato'
   const sindPctNow   = sindPct[numPlayers] || []
@@ -684,6 +709,11 @@ export default function SetupScreen({ onStart, onBack, session }) {
                   ? 'O campo é salvo ao iniciar a rodada e fica na lista para você e seu grupo nas próximas.'
                   : 'Sem nome, o par e o SI valem só para esta rodada e não ficam salvos.'}
               </div>
+              {nameClash && (
+                <p style={{ fontSize: 12, color: 'var(--red, #e05555)', marginTop: 6 }}>
+                  ⚠️ Já existe um campo chamado "{newCourseName.trim()}". Use outro nome (ex.: complemente com a cidade ou "(Feminino)") pra não entrar em conflito com o campo que o grupo já usa.
+                </p>
+              )}
               {courseError && (
                 <p style={{ fontSize: 12, color: 'var(--red, #e05555)', marginTop: 6 }}>⚠️ Não foi possível salvar o campo: {courseError}</p>
               )}
@@ -736,7 +766,7 @@ export default function SetupScreen({ onStart, onBack, session }) {
               value={newCourseName}
               onChange={e => setNewCourseName(e.target.value)}
             />
-            <button className="btn-secondary" onClick={saveCourse} disabled={!newCourseName.trim() || savingCourse}
+            <button className="btn-secondary" onClick={saveCourse} disabled={!newCourseName.trim() || savingCourse || nameClash}
               style={{ width: 'auto', flex: '0 0 auto', whiteSpace: 'nowrap', padding: '0 16px', marginBottom: 0 }}>
               {savingCourse ? 'Salvando...' : courseSaved ? '✓ Salvo' : '💾 Salvar'}
             </button>
@@ -748,6 +778,11 @@ export default function SetupScreen({ onStart, onBack, session }) {
             value={newCourseCity}
             onChange={e => setNewCourseCity(e.target.value)}
           />
+          {nameClash && (
+            <p style={{ fontSize: 12, color: 'var(--red, #e05555)', marginTop: 8 }}>
+              ⚠️ Já existe um campo chamado "{newCourseName.trim()}". Use outro nome (ex.: complemente com a cidade ou "(Feminino)") pra não entrar em conflito com o campo que o grupo já usa.
+            </p>
+          )}
           {courseError && (
             <p style={{ fontSize: 12, color: 'var(--red, #e05555)', marginTop: 8 }}>
               ⚠️ {courseError}
